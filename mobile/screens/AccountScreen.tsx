@@ -1002,7 +1002,7 @@ export function AccountScreen() {
                                 <Text style={styles.cardPrice}>
                                   {afterTaxPrice === null
                                     ? `Before tax ${formatMoney(product.price)}`
-                                    : `After tax ${formatMoney(afterTaxPrice)}`}
+                                    : formatMoney(afterTaxPrice)}
                                 </Text>
                               </View>
                               <Text style={styles.muted}>
