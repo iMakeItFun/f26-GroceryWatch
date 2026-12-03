@@ -14,6 +14,11 @@ import {
   PriceHistoryModal,
   type PriceHistoryResponse,
 } from "../components/PriceHistoryModal";
+import {
+  amountAfterGroceryTax,
+  extractState,
+  groceryTaxRate,
+} from "../groceryTax";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 const SESSION_KEY = "grocerywatch-session";
@@ -45,12 +50,15 @@ type StoreComparison = {
   name: string;
   address: string;
   total: number;
+  afterTaxTotal: number | null;
+  taxRate: number | null;
   pricedItems: number;
   items: Array<{
     id: string;
     name: string;
     quantity: number;
     price: number | null;
+    afterTaxPrice: number | null;
   }>;
 };
 
@@ -400,11 +408,19 @@ export function AccountScreen() {
             }
 
             let total = 0;
+            let afterTaxTotal = 0;
             let pricedItems = 0;
+            const taxRate = groceryTaxRate(extractState(store.address));
             const items = products.map((product) => {
               const quantity = product.quantity ?? 1;
               if (!product.barcode) {
-                return { id: product.id, name: product.name, quantity, price: null };
+                return {
+                  id: product.id,
+                  name: product.name,
+                  quantity,
+                  price: null,
+                  afterTaxPrice: null,
+                };
               }
 
               const quote = prices.get(product.barcode);
@@ -416,12 +432,30 @@ export function AccountScreen() {
                   : quote?.price;
 
               if (price === null || price === undefined) {
-                return { id: product.id, name: product.name, quantity, price: null };
+                return {
+                  id: product.id,
+                  name: product.name,
+                  quantity,
+                  price: null,
+                  afterTaxPrice: null,
+                };
               }
 
               total += price * quantity;
               pricedItems += 1;
-              return { id: product.id, name: product.name, quantity, price };
+              const afterTaxPrice = amountAfterGroceryTax(price, taxRate);
+              const itemAfterTaxTotal = amountAfterGroceryTax(
+                price * quantity,
+                taxRate
+              );
+              if (itemAfterTaxTotal !== null) afterTaxTotal += itemAfterTaxTotal;
+              return {
+                id: product.id,
+                name: product.name,
+                quantity,
+                price,
+                afterTaxPrice,
+              };
             });
 
             return {
@@ -429,6 +463,11 @@ export function AccountScreen() {
               name: store.name,
               address: store.address,
               total: Math.round(total * 100) / 100,
+              afterTaxTotal:
+                taxRate === null
+                  ? null
+                  : Math.round(afterTaxTotal * 100) / 100,
+              taxRate,
               pricedItems,
               items,
             };
@@ -450,7 +489,9 @@ export function AccountScreen() {
         if (left.pricedItems !== right.pricedItems) {
           return right.pricedItems - left.pricedItems;
         }
-        return left.total - right.total;
+        const leftTotal = left.afterTaxTotal ?? left.total;
+        const rightTotal = right.afterTaxTotal ?? right.total;
+        return leftTotal - rightTotal;
       });
       setComparisons(availableResults);
       setExpandedStoreId(null);
@@ -893,16 +934,40 @@ export function AccountScreen() {
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Your list</Text>
               {products.length > 0 && (
-                <Text style={styles.total}>
-                  Saved-price total:{" "}
-                  {formatMoney(
-                    products.reduce(
-                      (sum, product) =>
-                        sum + product.price * (product.quantity ?? 1),
+                <>
+                  {(() => {
+                    const afterTaxTotal = products.reduce<number | null>(
+                      (sum, product) => {
+                        if (sum === null) return null;
+                        const rate = groceryTaxRate(extractState(product.location));
+                        const itemTotal = amountAfterGroceryTax(
+                          product.price * (product.quantity ?? 1),
+                          rate
+                        );
+                        return itemTotal === null ? null : sum + itemTotal;
+                      },
                       0
-                    )
-                  )}
-                </Text>
+                    );
+                    return (
+                      <Text style={styles.total}>
+                        Estimated after-tax total:{" "}
+                        {afterTaxTotal === null
+                          ? "Unavailable (store state unknown)"
+                          : formatMoney(Math.round(afterTaxTotal * 100) / 100)}
+                      </Text>
+                    );
+                  })()}
+                  <Text style={styles.muted}>
+                    Saved-price total:{" "}
+                    {formatMoney(
+                      products.reduce(
+                        (sum, product) =>
+                          sum + product.price * (product.quantity ?? 1),
+                        0
+                      )
+                    )}
+                  </Text>
+                </>
               )}
               {products.length === 0 ? (
                 <Text style={styles.muted}>Nothing on your list yet.</Text>
@@ -918,13 +983,44 @@ export function AccountScreen() {
                     </View>
                     {group.products.map((product) => (
                       <View key={product.id} style={styles.card}>
-                        <View style={styles.cardTop}>
-                          <Text style={styles.cardName}>{product.name}</Text>
-                          <Text style={styles.cardPrice}>{formatMoney(product.price)}</Text>
-                        </View>
-                        {product.quantity !== null && (
-                          <Text style={styles.muted}>Qty {product.quantity}</Text>
-                        )}
+                        {(() => {
+                          const state = extractState(product.location);
+                          const rate = groceryTaxRate(state);
+                          const afterTaxPrice = amountAfterGroceryTax(product.price, rate);
+                          const afterTaxTotal = amountAfterGroceryTax(
+                            product.price * (product.quantity ?? 1),
+                            rate
+                          );
+                          const taxRateLabel =
+                            state !== null && rate !== null
+                              ? ` (${state}, ${(rate * 100).toFixed(2)}% state grocery tax)`
+                              : "";
+                          return (
+                            <>
+                              <View style={styles.cardTop}>
+                                <Text style={styles.cardName}>{product.name}</Text>
+                                <Text style={styles.cardPrice}>
+                                  {afterTaxPrice === null
+                                    ? `Before tax ${formatMoney(product.price)}`
+                                    : formatMoney(afterTaxPrice)}
+                                </Text>
+                              </View>
+                              <Text style={styles.muted}>
+                                {afterTaxPrice === null
+                                  ? "After-tax estimate unavailable (store state unknown)"
+                                  : `Before tax ${formatMoney(product.price)} each${taxRateLabel}`}
+                              </Text>
+                              {product.quantity !== null ? (
+                                <Text style={styles.muted}>
+                                  Qty {product.quantity}
+                                  {product.quantity <= 1 || afterTaxTotal === null
+                                    ? ""
+                                    : ` · after-tax total ${formatMoney(afterTaxTotal)}`}
+                                </Text>
+                              ) : null}
+                            </>
+                          );
+                        })()}
                         <View style={styles.cardActions}>
                           <Pressable
                             accessibilityRole="button"
@@ -977,7 +1073,8 @@ export function AccountScreen() {
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Compare store prices</Text>
                 <Text style={styles.muted}>
-                  Tap a store to see each item’s price. Some items may not have a store price.
+                  Estimates include state grocery tax only; local taxes may vary. Tap a store
+                  to see each item’s price. Some items may not have a store price.
                 </Text>
                 <View style={styles.compareRow}>
                   <TextInput
@@ -1042,8 +1139,17 @@ export function AccountScreen() {
                           </Text>
                         </View>
                         <View style={styles.totalDetails}>
-                          <Text style={styles.muted}>Estimated total</Text>
-                          <Text style={styles.cardPrice}>{formatMoney(store.total)}</Text>
+                          <Text style={styles.muted}>
+                            After tax
+                            {store.taxRate !== null
+                              ? ` (${(store.taxRate * 100).toFixed(2)}%)`
+                              : ""}
+                          </Text>
+                          <Text style={styles.cardPrice}>
+                            {store.afterTaxTotal === null
+                              ? "Unavailable"
+                              : formatMoney(store.afterTaxTotal)}
+                          </Text>
                           <View style={styles.detailsButton}>
                             <Text style={styles.detailsButtonText}>
                               {expanded ? "Hide details" : "Details"}
@@ -1080,49 +1186,56 @@ export function AccountScreen() {
                       {expanded &&
                         store.items.map((item) => (
                           <View key={item.id} style={styles.priceRow}>
-                            <View style={styles.compareDetails}>
-                              <Text style={styles.cardName}>{item.name}</Text>
+                            <View style={styles.priceRowDetails}>
+                              <View style={styles.priceRowHeader}>
+                                <Text style={styles.cardName}>{item.name}</Text>
+                                {item.price !== null ? (() => {
+                                  const product = products.find(
+                                    (saved) => saved.id === item.id
+                                  );
+                                  const alreadyUsingPrice =
+                                    product?.external_store_id === store.id &&
+                                    product.price === item.price;
+                                  return (
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      accessibilityLabel={`Swap ${item.name} to ${store.name}`}
+                                      disabled={alreadyUsingPrice || swapBusy !== null}
+                                      onPress={() => void onSwapItem(store, item)}
+                                      style={[
+                                        styles.swapItemButton,
+                                        (alreadyUsingPrice || swapBusy !== null) &&
+                                          styles.primaryBtnDisabled,
+                                      ]}
+                                    >
+                                      <Text style={styles.swapItemButtonText}>
+                                        {swapBusy === `product:${item.id}`
+                                          ? "Swapping..."
+                                          : alreadyUsingPrice
+                                            ? "Current price"
+                                            : "Swap this item"}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })() : null}
+                              </View>
                               {item.quantity > 1 ? (
                                 <Text style={styles.muted}>Qty {item.quantity}</Text>
                               ) : null}
                             </View>
                             <View style={styles.priceActions}>
-                              <Text style={item.price === null ? styles.muted : styles.itemPrice}>
+                              <Text
+                                style={[
+                                  item.price === null ? styles.muted : styles.itemPrice,
+                                  styles.priceActionText,
+                                ]}
+                              >
                                 {item.price === null
                                   ? "Unavailable"
-                                  : `${formatMoney(item.price)} each · ${formatMoney(
-                                      item.price * item.quantity
-                                    )}`}
+                                  : item.afterTaxPrice === null
+                                    ? "After-tax estimate unavailable"
+                                    : `After tax ${formatMoney(item.afterTaxPrice)} each`}
                               </Text>
-                              {item.price !== null ? (() => {
-                                const product = products.find(
-                                  (saved) => saved.id === item.id
-                                );
-                                const alreadyUsingPrice =
-                                  product?.external_store_id === store.id &&
-                                  product.price === item.price;
-                                return (
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Swap ${item.name} to ${store.name}`}
-                                    disabled={alreadyUsingPrice || swapBusy !== null}
-                                    onPress={() => void onSwapItem(store, item)}
-                                    style={[
-                                      styles.swapItemButton,
-                                      (alreadyUsingPrice || swapBusy !== null) &&
-                                        styles.primaryBtnDisabled,
-                                    ]}
-                                  >
-                                    <Text style={styles.swapItemButtonText}>
-                                      {swapBusy === `product:${item.id}`
-                                        ? "Swapping..."
-                                        : alreadyUsingPrice
-                                          ? "Current price"
-                                          : "Swap this item"}
-                                    </Text>
-                                  </Pressable>
-                                );
-                              })() : null}
                             </View>
                           </View>
                         ))}
@@ -1292,16 +1405,19 @@ const styles = StyleSheet.create({
   },
   swapStoreButtonText: { color: colors.white, fontWeight: "700", fontSize: 13 },
   priceRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 8,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    paddingTop: 10,
+    paddingVertical: 12,
     marginHorizontal: 8,
   },
+  priceRowDetails: { gap: 4, width: "100%" },
+  priceRowHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
   itemPrice: { color: colors.greenDark, fontSize: 13, fontWeight: "700" },
-  priceActions: { alignItems: "flex-end", gap: 8 },
+  priceActionText: { width: "100%", textAlign: "left" },
+  priceActions: { alignItems: "flex-end", gap: 8, width: "100%" },
   swapItemButton: {
     borderWidth: 1,
     borderColor: colors.greenDark,
