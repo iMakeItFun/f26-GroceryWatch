@@ -15,10 +15,10 @@ import {
   PriceHistoryModal,
   type PriceHistoryResponse,
 } from "../components/PriceHistoryModal"
+import { DEMO_STORE_ID } from "../store";
 
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
-const DEMO_STORE_ID = "GW-DEMO-001";
 
 type CatalogProduct = {
   barcode: string | null;

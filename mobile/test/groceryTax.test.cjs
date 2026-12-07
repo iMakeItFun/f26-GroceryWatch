@@ -14,6 +14,10 @@ vm.runInNewContext(source, { exports: moduleExports });
 test("extracts state from store addresses and rejects unknown locations", () => {
   assert.equal(moduleExports.extractState("Kroger, 123 Main St, Norfolk, VA, 23508"), "VA");
   assert.equal(moduleExports.extractState("Norfolk, Virginia"), "VA");
+  assert.equal(
+    moduleExports.extractState("Synthetic sample data - not a real Kroger store, VA, 00000"),
+    "VA"
+  );
   assert.equal(moduleExports.extractState("Synthetic sample data - not a real store"), null);
 });
 

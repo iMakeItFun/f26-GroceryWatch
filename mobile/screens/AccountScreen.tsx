@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { ScreenHeader } from "../components/Chrome";
 import { colors, layout } from "../theme";
+import { DEMO_STORE_ID } from "../store";
 import {
   PriceHistoryModal,
   type PriceHistoryResponse,
@@ -76,6 +77,12 @@ type StorePrice = {
 
 function formatMoney(value: number) {
   return `$${value.toFixed(2)}`;
+}
+
+function productTaxState(product: SpottedProduct): string | null {
+  return product.external_store_id === DEMO_STORE_ID
+    ? "VA"
+    : extractState(product.location);
 }
 
 function readSession() {
@@ -939,7 +946,7 @@ export function AccountScreen() {
                     const afterTaxTotal = products.reduce<number | null>(
                       (sum, product) => {
                         if (sum === null) return null;
-                        const rate = groceryTaxRate(extractState(product.location));
+                        const rate = groceryTaxRate(productTaxState(product));
                         const itemTotal = amountAfterGroceryTax(
                           product.price * (product.quantity ?? 1),
                           rate
@@ -984,7 +991,7 @@ export function AccountScreen() {
                     {group.products.map((product) => (
                       <View key={product.id} style={styles.card}>
                         {(() => {
-                          const state = extractState(product.location);
+                          const state = productTaxState(product);
                           const rate = groceryTaxRate(state);
                           const afterTaxPrice = amountAfterGroceryTax(product.price, rate);
                           const afterTaxTotal = amountAfterGroceryTax(
