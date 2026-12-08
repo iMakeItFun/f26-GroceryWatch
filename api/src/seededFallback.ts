@@ -38,7 +38,7 @@ export async function demoStore(): Promise<KrogerStore | null> {
   return {
     locationId: DEMO_STORE_ID,
     name: "GroceryWatch DEMO (sample prices)",
-    address: "Synthetic sample data - not a real Kroger store",
+    address: "Synthetic sample data - not a real Kroger store, VA, 00000",
     latitude: null,
     longitude: null,
   };

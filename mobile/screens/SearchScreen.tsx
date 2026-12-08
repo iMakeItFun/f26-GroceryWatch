@@ -15,10 +15,15 @@ import {
   PriceHistoryModal,
   type PriceHistoryResponse,
 } from "../components/PriceHistoryModal"
+import { DEMO_STORE_ID } from "../store";
+import {
+  amountAfterGroceryTax,
+  extractState,
+  groceryTaxRate,
+} from "../groceryTax";
 
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
-const DEMO_STORE_ID = "GW-DEMO-001";
 
 type CatalogProduct = {
   barcode: string | null;
@@ -558,6 +563,18 @@ export function SearchScreen({ onOpenSettings, onOpenShoppingList }: Props) {
                 : storePricesReady
                     ? results.filter(isAtSelectedStore)
                     : results;
+  const selectedStore = stores.find(
+    (store) => store.locationId === selectedStoreId
+  );
+  const selectedStoreState =
+    selectedStoreId === DEMO_STORE_ID
+      ? "VA"
+      : extractState(selectedStore?.address ?? "");
+  const selectedStoreTaxRate = groceryTaxRate(selectedStoreState);
+  const selectedStoreTaxLabel =
+    selectedStoreState !== null && selectedStoreTaxRate !== null
+      ? ` (${selectedStoreState}, ${(selectedStoreTaxRate * 100).toFixed(2)}% state grocery tax)`
+      : "";
 
   return (
     <View style={styles.root}>
@@ -702,6 +719,22 @@ export function SearchScreen({ onOpenSettings, onOpenShoppingList }: Props) {
           const key = productKey(product);
           const price = listPrice(quote);
           const canAdd = price !== null && selectedStoreId !== null && !addedKeys[key];
+          const regularPrice =
+            quote?.price !== null && quote?.price !== undefined
+              ? quote.price
+              : null;
+          const promoPrice =
+            quote?.promoPrice !== null && quote?.promoPrice !== undefined
+              ? quote.promoPrice
+              : null;
+          const regularAfterTaxPrice =
+            regularPrice === null
+              ? null
+              : amountAfterGroceryTax(regularPrice, selectedStoreTaxRate);
+          const promoAfterTaxPrice =
+            promoPrice === null
+              ? null
+              : amountAfterGroceryTax(promoPrice, selectedStoreTaxRate);
           return (
             <View key={key} style={styles.row}>
               <View style={styles.rowBody}>
@@ -713,12 +746,34 @@ export function SearchScreen({ onOpenSettings, onOpenShoppingList }: Props) {
                 {product.barcode ? (
                   <Text style={styles.meta}>Barcode {product.barcode}</Text>
                 ) : null}
-                {quote?.price !== null && quote?.price !== undefined ? (
-                  <Text style={styles.price}>{formatMoney(quote.price)}</Text>
+                {regularPrice !== null ? (
+                  <Text style={styles.price}>
+                    {regularAfterTaxPrice === null
+                      ? `Before tax ${formatMoney(regularPrice)}`
+                      : `After tax ${formatMoney(regularAfterTaxPrice)}${selectedStoreTaxLabel}`}
+                  </Text>
                 ) : null}
-                {quote?.promoPrice !== null && quote?.promoPrice !== undefined ? (
-                  <Text style={styles.promo}>Promo {formatMoney(quote.promoPrice)}</Text>
+                {promoPrice !== null ? (
+                  <Text style={styles.promo}>
+                    {promoAfterTaxPrice === null
+                      ? `Promo before tax ${formatMoney(promoPrice)}`
+                      : `Promo after tax ${formatMoney(promoAfterTaxPrice)}${selectedStoreTaxLabel}`}
+                  </Text>
                 ) : null}
+                {regularAfterTaxPrice !== null && regularPrice !== null ? (
+                  <Text style={styles.meta}>
+                    Before tax {formatMoney(regularPrice)} each
+                  </Text>
+                ) : null}
+                {regularPrice !== null || promoPrice !== null
+                  ? selectedStoreTaxRate === null
+                    ? (
+                        <Text style={styles.meta}>
+                          After-tax estimate unavailable (store state unknown)
+                        </Text>
+                      )
+                    : null
+                  : null}
               </View>
 
               {price !== null && selectedStoreId !== null && product.barcode ? (
